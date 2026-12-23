@@ -600,6 +600,29 @@ jobs:
             for ip in $(dig +short A "$h" @8.8.8.8 | grep -E '^[0-9.]+$'); do sudo iptables -I OUTPUT -d "$ip" -j REJECT; done
           done
 
+      - name: Checkout source app for local web test
+        if: inputs.source_repo != '' && startsWith(inputs.web_url, 'http://127.0.0.1')
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.source_repo }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
+          path: app-src
+          persist-credentials: false
+      - name: Setup Node 22 for local web test
+        if: inputs.source_repo != '' && startsWith(inputs.web_url, 'http://127.0.0.1')
+        uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build and start local app server
+        if: inputs.source_repo != '' && startsWith(inputs.web_url, 'http://127.0.0.1')
+        run: |
+          cd app-src
+          npm install --no-audit --no-fund
+          npm run build
+          NODE_ENV=production PORT=3000 nohup node backend/dist/server.cjs > /tmp/app.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:3000/api/health && echo " ready" && break; sleep 1; done
+          curl -sf http://127.0.0.1:3000/api/health
+
       - name: Bug report to reproduce
         if: inputs.bug_report != ''
         env:
